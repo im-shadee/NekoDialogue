@@ -3,6 +3,9 @@ using NekoDialogue.Core.Conversation;
 using UnityEditor;
 using UnityEditorInternal;
 using UnityEngine;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
+using UnityEngine.Localization.Tables;
 
 namespace NekoDialogue.Editor
 {
@@ -55,7 +58,7 @@ namespace NekoDialogue.Editor
         /// <summary>
         /// Draws the header label for the conversation lines reorderable list.
         /// </summary>
-        private void DrawHeader(Rect rect)
+        private static void DrawHeader(Rect rect)
         {
             EditorGUI.LabelField(rect, "Conversation Lines", EditorStyles.boldLabel);
         }
@@ -66,7 +69,7 @@ namespace NekoDialogue.Editor
         private void DrawElement(Rect rect, int index, bool isActive, bool isFocused)
         {
             SerializedProperty lineProp = m_ConversationLinesProp.GetArrayElementAtIndex(index);
-            if (lineProp == null || lineProp.managedReferenceValue == null)
+            if (lineProp?.managedReferenceValue == null)
             {
                 EditorGUI.LabelField(rect, $"Line {index}: [Null Reference]");
                 return;
@@ -81,7 +84,7 @@ namespace NekoDialogue.Editor
             float verticalSpacing = EditorGUIUtility.standardVerticalSpacing;
 
             // Shade: Left padding prevents foldout arrow from overlapping reorderable list drag handle
-            float leftPadding = 14f;
+            const float leftPadding = 14f;
 
             Rect headerRect = new Rect(rect.x + leftPadding, rect.y + 2f, rect.width - 24f - leftPadding, lineHeight);
             Rect gearRect = new Rect(rect.x + rect.width - 20f, rect.y + 2f, 20f, lineHeight);
@@ -98,41 +101,39 @@ namespace NekoDialogue.Editor
             }
 
             // Shade: Render disabled read-only inspector preview
-            if (lineProp.isExpanded)
+            if (!lineProp.isExpanded) return;
+            
+            EditorGUI.indentLevel++;
+            float currentY = rect.y + lineHeight + verticalSpacing + 4f;
+
+            EditorGUI.BeginDisabledGroup(true);
+
+            // Shade: Custom text field evaluating raw or localized dialogue payload
+            SerializedProperty textProp = lineProp.FindPropertyRelative("m_DialogueText");
+            if (textProp != null)
             {
-                EditorGUI.indentLevel++;
-                float currentY = rect.y + lineHeight + verticalSpacing + 4f;
+                string textContent = GetResolvedDialogueText(lineProp);
+                Rect textRect = new Rect(rect.x, currentY, rect.width - 24f, lineHeight);
 
-                EditorGUI.BeginDisabledGroup(true);
-
-                // Shade: Custom text field evaluating raw or localized dialogue payload
-                SerializedProperty textProp = lineProp.FindPropertyRelative("m_DialogueText");
-                if (textProp != null)
-                {
-                    string textContent = GetResolvedDialogueText(lineProp);
-                    Rect textRect = new Rect(rect.x, currentY, rect.width - 24f, lineHeight);
-
-                    EditorGUI.TextField(textRect, "Text Content", textContent);
-                    currentY += lineHeight + verticalSpacing;
-                }
-
-                // Shade: Iterate and draw remaining standard recap fields
-                foreach (string propName in m_kStandardRecapProperties)
-                {
-                    SerializedProperty subProp = lineProp.FindPropertyRelative(propName);
-                    if (subProp != null)
-                    {
-                        float propHeight = EditorGUI.GetPropertyHeight(subProp, true);
-                        Rect propRect = new Rect(rect.x, currentY, rect.width - 24f, propHeight);
-
-                        EditorGUI.PropertyField(propRect, subProp, true);
-                        currentY += propHeight + verticalSpacing;
-                    }
-                }
-
-                EditorGUI.EndDisabledGroup();
-                EditorGUI.indentLevel--;
+                EditorGUI.TextField(textRect, "Text Content", textContent);
+                currentY += lineHeight + verticalSpacing;
             }
+
+            // Shade: Iterate and draw remaining standard recap fields
+            foreach (string propName in m_kStandardRecapProperties)
+            {
+                SerializedProperty subProp = lineProp.FindPropertyRelative(propName);
+                if (subProp == null) continue;
+                
+                float propHeight = EditorGUI.GetPropertyHeight(subProp, true);
+                Rect propRect = new Rect(rect.x, currentY, rect.width - 24f, propHeight);
+
+                EditorGUI.PropertyField(propRect, subProp, true);
+                currentY += propHeight + verticalSpacing;
+            }
+
+            EditorGUI.EndDisabledGroup();
+            EditorGUI.indentLevel--;
         }
 
         /// <summary>
@@ -168,22 +169,42 @@ namespace NekoDialogue.Editor
         /// <summary>
         /// Retrieves the resolved string payload directly from the underlying DialogueLine instance.
         /// </summary>
-        private string GetResolvedDialogueText(SerializedProperty lineProp)
+        private static string GetResolvedDialogueText(SerializedProperty lineProp)
         {
-            // Shade: Extract object reference via managed reference value on polymorphic dialogue line
-            if (lineProp != null && lineProp.managedReferenceValue is DialogueLine line)
+            if (lineProp?.managedReferenceValue is not DialogueLine line || line.DialogueText == null)
             {
-                if (line.DialogueText != null)
+                return string.Empty;
+            }
+            
+            // Shade: Plain mode does not depend on SelectedLocale, display the preview normally
+            if (line.DialogueText.TextMode == eDialogueTextMode.Plain)
+            {
+                return line.DialogueText.GetText() ?? string.Empty;
+            }
+
+            // Shade: Use GetText() when a locale is active
+            if (LocalizationSettings.SelectedLocale != null)
+            {
+                string result = line.DialogueText.GetText();
+                if (!string.IsNullOrEmpty(result))
                 {
-                    string result = line.DialogueText.GetText();
-                    if (!string.IsNullOrEmpty(result))
-                    {
-                        return result;
-                    }
+                    return result;
                 }
             }
 
-            return string.Empty;
+            // Shade: Edit Mode fallback when no locale is selected yet
+            LocalizedString loc = line.DialogueText.LocalizedString;
+            if (loc == null || loc.IsEmpty) return string.Empty;
+                
+            string table = loc.TableReference.ReferenceType == TableReference.Type.Name
+                ? loc.TableReference.TableCollectionName
+                : loc.TableReference.TableCollectionNameGuid.ToString();
+
+            string entry = loc.TableEntryReference.ReferenceType == TableEntryReference.Type.Name
+                ? loc.TableEntryReference.Key
+                : loc.TableEntryReference.KeyId.ToString();
+
+            return $"[{table} / {entry}] (No SelectedLocale)";
         }
 
         /// <summary>

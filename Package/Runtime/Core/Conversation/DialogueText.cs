@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 
 namespace NekoDialogue.Core.Conversation
 {
@@ -43,19 +44,30 @@ namespace NekoDialogue.Core.Conversation
         /// </summary>
         private string GetSafeLocalizedString()
         {
-            return IsValidLocalizedString()
-                ? m_LocalizedDialogueText.GetLocalizedString()
-                : string.Empty;
+            if (!IsValidLocalizedString())
+            {
+                return string.Empty;
+            }
+            
+            try
+            {
+                return m_LocalizedDialogueText.GetLocalizedString();
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         /// <summary>
-        /// Checks if the localized string reference is non-null and linked to a valid table entry.
+        /// Checks if a locale is selected and the localized string reference is non-null and linked to a valid table entry.
         /// </summary>
         private bool IsValidLocalizedString()
         {
-            // Shade: Ensures reference exists and is actively linked to a table key before reading
-            return m_LocalizedDialogueText != null
-                && !m_LocalizedDialogueText.IsEmpty;
+            // Shade: SelectedLocale can be null in Edit Mode or before localization initializes
+            return LocalizationSettings.SelectedLocale != null
+                   && m_LocalizedDialogueText != null
+                   && !m_LocalizedDialogueText.IsEmpty;
         }
     }
 }
