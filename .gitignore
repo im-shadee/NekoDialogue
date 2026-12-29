@@ -83,3 +83,6 @@ crashlytics-build.properties
 /[Pp]rojectSettings
 /[Tt]emp
 /[Uu]ser[Ss]ettings
+
+# IDE
+*.idea

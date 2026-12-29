@@ -248,6 +248,10 @@ namespace NekoDialogue.Core.UI
 
             m_CanvasGroup.alpha = 0;
             m_CanvasGroup.interactable = false;
+            
+            // Shade: Also disable the tail in case we use a manager that allows dynamic dialogues without line
+            // settings, in which case the tail would stay lingering
+            m_TailRectTransform.gameObject.SetActive(false);
         }
         #endregion
 
